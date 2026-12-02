@@ -102,6 +102,10 @@ func (s *Server) routes() {
 	// 设置（目录 + 飞牛开放 API 的转发）。这些接口一律由服务端代调飞牛接口：
 	// 后端 API 只能服务端走 unix socket，token 也不能下发到浏览器。
 	s.api("/api/settings", s.handleSettings)
+	// 签名打包：开关是全局设置，证书由 fnpack 自己保管在它的配置目录里。
+	s.api("/api/sign", s.handleSign)
+	s.api("/api/cert/import", s.handleCertImport)
+	s.api("/api/cert/clear", s.handleCertClear)
 	s.api("/api/trim/status", s.handleTrimStatus)
 	s.api("/api/trim/folders", s.handleTrimFolders)
 	s.api("/api/trim/folders/delete", s.handleTrimFolderDelete)

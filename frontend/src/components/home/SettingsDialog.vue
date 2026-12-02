@@ -5,12 +5,13 @@
     class="app-dialog app-dialog-auto"
     modal-class="app-modal"
     :width="layout.isMobile ? '95%' : '640px'"
+    body-class="thin-scroll"
     align-center
     lock-scroll
     append-to-body
     @open="onOpen"
   >
-    <div class="flex flex-col gap-5">
+    <div class="flex flex-col gap-5 pr-3">
       <!--
         主题 / 语言 / 界面形态：三项并排一行，各自「标题一行、一个按钮一行」。
         每项只有一个循环按钮——点一下切到下一个值，按钮上写当前值；三档的全部
@@ -99,6 +100,198 @@
       </section>
 
       <!--
+        签名打包：开关控制 `fnpack build` 是否自动签名；证书由 fnpack 自己保管，
+        这里只展示 `fnpack cert status` 的结果并提供导入入口。
+      -->
+      <section class="border-t border-slate-200 pt-3 dark:border-slate-700">
+        <div class="flex items-center gap-2">
+          <p class="text-sm font-medium text-slate-500 dark:text-slate-400">
+            {{ t('settings.sign.title') }}
+          </p>
+          <span class="flex-1" />
+          <el-switch
+            :model-value="signing.enabled"
+            :loading="signing.saving"
+            :disabled="signing.saving"
+            @change="onToggleSign"
+          />
+        </div>
+        <p class="mt-1 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+          {{ t('settings.sign.desc') }}
+        </p>
+        <p
+          v-if="!signing.enabled"
+          class="mt-1 text-sm leading-relaxed text-amber-600 dark:text-amber-400"
+        >
+          {{ t('settings.sign.nosignHint') }}
+        </p>
+
+        <div class="mt-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sm font-medium text-slate-600 dark:text-slate-300">
+              {{ t('settings.sign.cert.title') }}
+            </span>
+            <el-tag class="text-sm" :type="certTagType" effect="plain">{{ certTagText }}</el-tag>
+            <span class="flex-1" />
+            <!--
+              「没有证书」的启动提示只影响这台浏览器，记在 localStorage；放在证书这一组
+              里是因为它说的就是这张证书。
+            -->
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.hint') }}
+              </span>
+              <el-switch v-model="hintEnabled" />
+            </div>
+          </div>
+
+          <div
+            v-if="signing.cert?.configured"
+            class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2"
+          >
+            <div class="flex min-w-0 gap-2">
+              <span class="shrink-0 text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.cert.subject') }}
+              </span>
+              <span class="mono min-w-0 break-all text-slate-700 dark:text-slate-200">
+                {{ subjectText }}
+              </span>
+            </div>
+            <div class="flex min-w-0 gap-2">
+              <span class="shrink-0 text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.cert.issuer') }}
+              </span>
+              <span class="mono min-w-0 break-all text-slate-700 dark:text-slate-200">
+                {{ signing.cert.issuerCN || '—' }}
+              </span>
+            </div>
+            <div class="flex min-w-0 gap-2">
+              <span class="shrink-0 text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.cert.validity') }}
+              </span>
+              <span
+                class="mono min-w-0 break-all"
+                :class="
+                  signing.cert.expired
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-slate-700 dark:text-slate-200'
+                "
+              >
+                {{ validityText }}
+              </span>
+            </div>
+            <div class="flex min-w-0 gap-2 sm:col-span-2">
+              <span class="shrink-0 text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.cert.fingerprint') }}
+              </span>
+              <!-- 指纹默认打码，点一下才显示；长值要能折行。 -->
+              <button
+                type="button"
+                class="mono flex min-w-0 flex-1 items-start gap-1 break-all text-left text-slate-700 dark:text-slate-200"
+                :title="fingerprintToggleTitle"
+                :aria-label="fingerprintToggleTitle"
+                @click="fingerprintVisible = !fingerprintVisible"
+              >
+                <span class="min-w-0 break-all">
+                  {{ fingerprintVisible ? signing.cert.fingerprint || '—' : maskedFingerprint }}
+                </span>
+                <el-icon class="mt-0.5 shrink-0 text-slate-400 dark:text-slate-500">
+                  <Hide v-if="fingerprintVisible" />
+                  <View v-else />
+                </el-icon>
+              </button>
+            </div>
+          </div>
+          <p v-else class="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+            {{ signing.cert?.message || t('settings.sign.cert.none') }}
+          </p>
+
+          <!--
+            导入走浏览器上传：浏览器拿不到本机绝对路径，上传让独立浏览器页面也能导入。
+            选完两个文件才允许提交；再次导入就是重新选两份文件再点一次。
+          -->
+          <div class="mt-3 flex flex-col gap-2">
+            <div class="flex items-center gap-2">
+              <span class="shrink-0 text-sm text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.keyFile') }}
+                <span class="mono text-slate-400 dark:text-slate-500">developer.key</span>
+              </span>
+              <el-button size="default" @click="keyInput?.click()">
+                {{ t('settings.sign.choose') }}
+              </el-button>
+              <span
+                class="min-w-0 flex-1 truncate text-sm text-slate-600 dark:text-slate-300"
+                :title="keyFile?.name"
+              >
+                {{ keyFile?.name || t('settings.sign.notChosen') }}
+              </span>
+              <input
+                ref="keyInput"
+                type="file"
+                accept=".key,.pem"
+                class="hidden"
+                @change="onPickKey"
+              />
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="shrink-0 text-sm text-slate-500 dark:text-slate-400">
+                {{ t('settings.sign.crtFile') }}
+                <span class="mono text-slate-400 dark:text-slate-500">developer.crt</span>
+              </span>
+              <el-button size="default" @click="crtInput?.click()">
+                {{ t('settings.sign.choose') }}
+              </el-button>
+              <span
+                class="min-w-0 flex-1 truncate text-sm text-slate-600 dark:text-slate-300"
+                :title="crtFile?.name"
+              >
+                {{ crtFile?.name || t('settings.sign.notChosen') }}
+              </span>
+              <input
+                ref="crtInput"
+                type="file"
+                accept=".crt,.pem"
+                class="hidden"
+                @change="onPickCrt"
+              />
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <el-button
+                type="primary"
+                size="default"
+                :loading="signing.importing"
+                :disabled="!keyFile || !crtFile || signing.clearing"
+                @click="doImport"
+              >
+                {{
+                  signing.cert?.configured
+                    ? t('settings.sign.reimport')
+                    : t('settings.sign.import')
+                }}
+              </el-button>
+              <el-button
+                v-if="signing.cert?.configured"
+                type="danger"
+                text
+                size="default"
+                :loading="signing.clearing"
+                :disabled="signing.importing"
+                @click="doClear"
+              >
+                {{ t('settings.sign.clear') }}
+              </el-button>
+              <span
+                v-if="signing.enabled && !signing.valid"
+                class="text-sm text-amber-600 dark:text-amber-400"
+              >
+                {{ t('settings.sign.needCert') }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!--
         关于：仓库地址是写死的常量，不做成配置——它就是「这个程序是哪个」这个事实，
         没有第二个取值。两个仓库（主仓库 / Windows 版）都是常量。
       -->
@@ -159,6 +352,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Hide, View } from '@element-plus/icons-vue'
 import DirSlot from './SettingsDirSlot.vue'
 import { appVersion } from '@/runtime'
 import {
@@ -176,6 +370,7 @@ import { useThemeStore, type ThemeMode } from '@/stores/theme'
 import { useLocaleStore } from '@/stores/locale'
 import type { LocaleMode } from '@/i18n'
 import { useLayoutStore, type LayoutMode } from '@/stores/layout'
+import { useSigningStore } from '@/stores/signing'
 
 type Slot = 'projectRoot' | 'outputDir'
 
@@ -219,12 +414,21 @@ const { t, te, locale: i18nLocale } = useI18n()
 const theme = useThemeStore()
 const language = useLocaleStore()
 const layout = useLayoutStore()
+const signing = useSigningStore()
 
 const info = ref<SettingsInfo | null>(null)
 const semantics = ref<Record<string, string>>({})
 /** 语义路径转换失败的原因；为空表示没出错（或压根没跑在飞牛里）。 */
 const semanticsError = ref('')
 const busy = ref(false)
+
+/** 证书导入的两个文件；只存在这次弹窗会话里，导入成功就清空。 */
+const keyInput = ref<HTMLInputElement | null>(null)
+const crtInput = ref<HTMLInputElement | null>(null)
+const keyFile = ref<File | null>(null)
+const crtFile = ref<File | null>(null)
+/** 指纹默认打码，点一下才显示。 */
+const fingerprintVisible = ref(false)
 
 const hostAvailable = computed(() => isHostAvailable())
 
@@ -272,8 +476,126 @@ const semanticOf = (slot: Slot): string => {
   return path ? semantics.value[path] ?? '' : ''
 }
 
+/** 证书状态标签：可用 = 绿，过期 / 不可用 = 黄，没导入 = 灰。 */
+const certTagType = computed<'success' | 'warning' | 'info'>(() => {
+  if (signing.cert?.valid) return 'success'
+  if (signing.cert?.configured) return 'warning'
+  return 'info'
+})
+
+const certTagText = computed(() => {
+  const cert = signing.cert
+  if (!cert) return t('settings.sign.cert.unknown')
+  if (cert.valid) return t('settings.sign.cert.ready')
+  if (cert.expired) return t('settings.sign.cert.expired')
+  if (cert.configured) return t('settings.sign.cert.invalid')
+  return t('settings.sign.cert.missing')
+})
+
+const subjectText = computed(() => {
+  const cert = signing.cert
+  if (!cert) return '—'
+  return [cert.subjectCN, cert.subjectO].filter(Boolean).join(' / ') || '—'
+})
+
+const validityText = computed(() => {
+  const cert = signing.cert
+  if (!cert?.notBefore && !cert?.notAfter) return '—'
+  return `${cert.notBefore || '—'} ~ ${cert.notAfter || '—'}`
+})
+
+const maskedFingerprint = computed(() => {
+  const fp = signing.cert?.fingerprint ?? ''
+  if (!fp) return '—'
+  return fp.replace(/[0-9A-F]/gi, '•')
+})
+
+const fingerprintToggleTitle = computed(() =>
+  t(
+    fingerprintVisible.value
+      ? 'settings.sign.hideFingerprint'
+      : 'settings.sign.showFingerprint',
+  ),
+)
+
+/** 「无证书时提示」是浏览器本地偏好，读写都过 store（它负责落 localStorage）。 */
+const hintEnabled = computed({
+  get: () => signing.hintEnabled,
+  set: (on: boolean) => signing.setHintEnabled(on),
+})
+
+async function onToggleSign(value: string | number | boolean) {
+  try {
+    await signing.setEnabled(Boolean(value))
+    // 开着但没证书时打包会被后端拦下，这里先把话说在前面。
+    if (signing.enabled && !signing.valid) ElMessage.warning(t('settings.sign.needCert'))
+  } catch (e) {
+    ElMessage.error(fail(e))
+  }
+}
+
+function onPickKey(event: Event) {
+  const input = event.target as HTMLInputElement
+  keyFile.value = input.files?.[0] ?? null
+  // 清掉 value，才能把同一个文件再选一次（换证书时很常见）。
+  input.value = ''
+}
+
+function onPickCrt(event: Event) {
+  const input = event.target as HTMLInputElement
+  crtFile.value = input.files?.[0] ?? null
+  input.value = ''
+}
+
+async function doImport() {
+  const key = keyFile.value
+  const crt = crtFile.value
+  if (!key || !crt) return
+  try {
+    await signing.importCert(key, crt)
+    keyFile.value = null
+    crtFile.value = null
+    fingerprintVisible.value = false
+    ElMessage.success(t('settings.sign.imported'))
+  } catch (e) {
+    ElMessage.error(fail(e))
+  }
+}
+
+async function doClear() {
+  try {
+    await ElMessageBox.confirm(
+      t('settings.sign.clearConfirm'),
+      t('settings.sign.clearTitle'),
+      {
+        type: 'warning',
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
+  } catch {
+    return
+  }
+  try {
+    await signing.clearCert()
+    fingerprintVisible.value = false
+    ElMessage.success(t('settings.sign.cleared'))
+  } catch (e) {
+    ElMessage.error(fail(e))
+  }
+}
+
 async function onOpen() {
-  await reload()
+  fingerprintVisible.value = false
+  await Promise.all([reload(), refreshSigning()])
+}
+
+async function refreshSigning() {
+  try {
+    await signing.load(true)
+  } catch (e) {
+    ElMessage.error(fail(e))
+  }
 }
 
 /** 拉一次设置，并把两条路径的权限与语义路径一起问出来。 */

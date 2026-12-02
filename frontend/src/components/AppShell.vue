@@ -45,6 +45,7 @@ import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Tickets } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 
 import HomeTab from '@/views/HomeTab.vue'
 import ProjectTab from '@/views/ProjectTab.vue'
@@ -53,6 +54,7 @@ import LogDialog from '@/components/LogDialog.vue'
 import { HOME_TAB_ID, useTabsStore } from '@/stores/tabs'
 import { useLayoutStore } from '@/stores/layout'
 import { useSystemStore } from '@/stores/system'
+import { useSigningStore } from '@/stores/signing'
 import { useProjectsStore } from '@/stores/projects'
 import { useLogsStore } from '@/stores/logs'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -63,6 +65,7 @@ const { t } = useI18n()
 const tabs = useTabsStore()
 const layout = useLayoutStore()
 const system = useSystemStore()
+const signing = useSigningStore()
 const projects = useProjectsStore()
 const logs = useLogsStore()
 const workspace = useWorkspaceStore()
@@ -125,7 +128,7 @@ watch(
 )
 
 onMounted(() => {
-  void system.load()
+  void init()
   void projects.refresh()
   // 窄屏判断要跟着窗口大小实时走，否则把窗口拉窄之后还得刷新页面才切过去。
   layout.init()
@@ -133,6 +136,33 @@ onMounted(() => {
   // 这样「已连接」指示灯和未读状态才是准的。
   logs.connect()
 })
+
+/**
+ * 启动时读一次运行信息与证书状态。
+ *
+ * 「没有证书」的提示只弹一次、且可以关掉（设置弹窗里的复选框，记在浏览器本地）：
+ * 这个工具默认用 `--nosign` 打包，没有证书是常态，每次进页面都弹一遍就成了噪声。
+ * fnpack 都没装时不弹——顶上已经有「未找到 fnpack」的标签，再说证书只会误导。
+ */
+async function init() {
+  await system.load()
+  try {
+    await signing.load()
+  } catch {
+    // 证书状态读不到不打扰用户：设置弹窗里会显示 fnpack 给的原因。
+    return
+  }
+  if (system.fnpackReady && signing.hintEnabled && signing.cert && !signing.cert.valid) {
+    ElMessage.warning({
+      // 开关开着却没有证书时，打包会被后端拦下，不能说成「当前用 --nosign」。
+      message: t(
+        signing.enabled ? 'settings.sign.missingToastOn' : 'settings.sign.missingToast',
+      ),
+      duration: 8000,
+      showClose: true,
+    })
+  }
+}
 
 onUnmounted(() => {
   logs.disconnect()

@@ -12,6 +12,7 @@ import type {
   ProjectInfo,
   SemanticPath,
   SettingsInfo,
+  SignSettings,
   SystemInfo,
 } from './types'
 
@@ -32,6 +33,33 @@ export const getAppSettings = () => request<SettingsInfo>('/api/settings')
  */
 export const saveAppSettings = (patch: { projectRoot?: string; outputDir?: string }) =>
   request<SettingsInfo>('/api/settings', { method: 'PUT', json: patch })
+
+// ---- 签名打包 ----
+
+/** 签名开关 + 本地开发者证书状态（后端每次都会跑一遍 `fnpack cert status`）。 */
+export const getSignSettings = () => request<SignSettings>('/api/sign')
+
+/** 切换签名打包。开启后 `fnpack build` 会自动签名，关闭时加 `--nosign`。 */
+export const saveSignEnabled = (enabled: boolean) =>
+  request<SignSettings>('/api/sign', { method: 'PUT', json: { enabled } })
+
+/**
+ * 导入 / 更新开发者私钥与证书。
+ *
+ * 走 multipart 而不是传本机路径：浏览器拿不到用户本机的绝对路径，上传让独立浏览器
+ * 页面（没有飞牛宿主桥）也能导入。后端写到临时目录后调
+ * `fnpack cert import -key … -crt …`，证书由 fnpack 自己保管。
+ */
+export const importCertificate = (key: File, crt: File) => {
+  const form = new FormData()
+  form.append('key', key)
+  form.append('crt', crt)
+  return request<SignSettings>('/api/cert/import', { form })
+}
+
+/** 清除本地开发者证书与私钥，把签名状态恢复成「未导入」。 */
+export const clearCertificate = () =>
+  request<SignSettings>('/api/cert/clear', { method: 'POST' })
 
 /** 当前用户授权给本应用的目录（不含文件授权）。 */
 export const getAuthorizedFolders = async (): Promise<string[]> => {

@@ -113,6 +113,13 @@ func (c *Client) Probe(ctx context.Context) (bin, version, message string) {
 
 // Run 在 dir 下执行 fnpack 子命令，输出逐行转给日志器。
 func (c *Client) Run(ctx context.Context, dir string, source string, args ...string) (string, error) {
+	return c.run(ctx, dir, source, logging.LevelInfo, args...)
+}
+
+// run 是 Run 的底层实现。level 为空表示这次调用不进日志：`cert status` 是每次
+// 进界面都要问一次的探针，把它的输出原样转发只会把用户真正关心的打包输出挤下去。
+// 真正改了东西的命令（build / import）仍然走 Run（info）。
+func (c *Client) run(ctx context.Context, dir string, source string, level string, args ...string) (string, error) {
 	bin := c.Bin()
 
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -129,8 +136,11 @@ func (c *Client) Run(ctx context.Context, dir string, source string, args ...str
 		return "", err
 	}
 
-	c.log.Line(source, logging.LevelInfo, fmt.Sprintf("$ fnpack %s", strings.Join(args, " ")))
-	c.log.Line(source, logging.LevelDebug, fmt.Sprintf("  工作目录: %s", dir))
+	quiet := level == ""
+	if !quiet {
+		c.log.Line(source, level, fmt.Sprintf("$ fnpack %s", strings.Join(args, " ")))
+		c.log.Line(source, logging.LevelDebug, fmt.Sprintf("  工作目录: %s", dir))
+	}
 
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("启动 fnpack 失败: %w", err)
@@ -153,7 +163,9 @@ func (c *Client) Run(ctx context.Context, dir string, source string, args ...str
 			sb.WriteString(line)
 			sb.WriteByte('\n')
 			mu.Unlock()
-			c.log.Line(source, logging.LevelInfo, line)
+			if !quiet {
+				c.log.Line(source, level, line)
+			}
 		}
 		if err := r.Err(); err != nil {
 			c.log.Line(source, logging.LevelWarn, fmt.Sprintf("读取输出中断: %v", err))
@@ -200,6 +212,13 @@ func (c *Client) Create(ctx context.Context, dir, name string, docker, withUI bo
 }
 
 // Build 在项目目录内打包。
-func (c *Client) Build(ctx context.Context, projectDir string) (string, error) {
-	return c.Run(ctx, projectDir, logging.SourceBuild, "build")
+//
+// sign 为假时显式加 `--nosign`：新版的 fnpack 默认会去找本地开发者证书，没导入
+// 证书就直接失败；而本工具的开关默认关闭，用户第一次打开就该能打出本地调试包。
+func (c *Client) Build(ctx context.Context, projectDir string, sign bool) (string, error) {
+	args := []string{"build"}
+	if !sign {
+		args = append(args, "--nosign")
+	}
+	return c.Run(ctx, projectDir, logging.SourceBuild, args...)
 }

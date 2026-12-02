@@ -381,6 +381,10 @@ export default {
     selectPlatform: 'Select at least one architecture',
     missingEnUS: 'The i18n/ folder is missing the required en-US file — add it before packing.',
     archAdded: 'Created the missing architecture folders: {names}',
+    nosignHint:
+      'Package signing is off: this build uses --nosign, so the resulting package cannot be submitted for listing.',
+    signMissingHint:
+      'Package signing is on but no usable developer certificate is available, so the build will be blocked.',
   },
   log: {
     title: 'Logs',
@@ -652,6 +656,45 @@ export default {
       replaceConfirm: 'Changing picks a new folder and switches to it first; the authorization of {path} is removed only after that succeeds. Continue?',
       clearTitle: 'Reset directory',
       clearConfirm: 'Resetting falls back to the default directory first, then removes the authorization of {path}. Continue?',
+    },
+    sign: {
+      title: 'Package signing',
+      desc: 'When on, fnpack build signs the package with the local developer certificate; when off, it runs fnpack build --nosign.',
+      nosignHint: 'Packages built with --nosign cannot be submitted for listing.',
+      hint: 'Remind me when no certificate is imported',
+      import: 'Import certificate',
+      reimport: 'Re-import',
+      clear: 'Clear certificate',
+      clearTitle: 'Clear certificate',
+      clearConfirm:
+        'Remove the local developer certificate and private key? Package signing will be blocked until you import them again.',
+      cleared: 'Developer certificate cleared',
+      imported: 'Certificate imported',
+      choose: 'Choose file',
+      notChosen: 'No file chosen',
+      keyFile: 'Developer key',
+      crtFile: 'Developer certificate',
+      needCert:
+        'Package signing is on but no usable certificate is available, so builds will be blocked.',
+      missingToast:
+        'No usable developer certificate found: builds use --nosign and the resulting packages cannot be submitted for listing. Import a certificate in Settings, or turn this reminder off.',
+      missingToastOn:
+        'Package signing is on but no usable developer certificate is available, so builds will be blocked. Import a certificate in Settings, or turn signing off.',
+      cert: {
+        title: 'Certificate status',
+        ready: 'Imported',
+        missing: 'Not imported',
+        expired: 'Expired',
+        invalid: 'Unusable',
+        unknown: 'Unknown',
+        none: 'No developer certificate has been imported yet.',
+        subject: 'Subject',
+        issuer: 'Issuer',
+        validity: 'Validity',
+        fingerprint: 'Fingerprint',
+        showFingerprint: 'Show fingerprint',
+        hideFingerprint: 'Hide fingerprint',
+      },
     },
     about: {
       title: 'About',

@@ -80,3 +80,32 @@ func TestOpenBrokenJSON(t *testing.T) {
 		t.Errorf("Dirs() = %#v，期望已恢复", again.Dirs())
 	}
 }
+
+// 签名开关和目录设置存在同一个 state.json 里：改一个不能把另一个冲掉。
+func TestSetSignKeepsDirs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(Dirs{ProjectRoot: "/vol1/apps", OutputDir: "/vol1/out"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSign(true); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Sign() {
+		t.Fatal("开关没有生效")
+	}
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Sign() {
+		t.Error("签名开关没有落盘")
+	}
+	if got := again.Dirs(); got.ProjectRoot != "/vol1/apps" || got.OutputDir != "/vol1/out" {
+		t.Errorf("目录设置被签名开关冲掉了: %#v", got)
+	}
+}

@@ -108,6 +108,12 @@ func main() {
 			log.Infof("已应用保存的目录设置：项目根目录 %s，输出目录 %s", prj.ProjectRoot(), prj.OutputDir())
 		}
 	}
+	// 签名开关默认关闭：没导入证书时 fnpack build 会直接失败，而 --nosign 至少能
+	// 打出本地调试包。开关本身在设置弹窗里改，改完立刻落盘。
+	prj.SetSign(st.Sign())
+	if st.Sign() {
+		log.Infof("签名打包已开启，打包时会使用本地开发者证书")
+	}
 
 	// 飞牛开放 API（文件授权、权限检查、路径转换）只能服务端走 unix socket 调，
 	// 前端要什么经 /api/trim/* 转一手。

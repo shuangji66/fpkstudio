@@ -62,6 +62,20 @@
 
             <el-checkbox v-model="copyOut" size="default">{{ t('pack.copyOut') }}</el-checkbox>
 
+            <!-- 签名状态：关着时提醒 --nosign 不能上架；开着但证书不可用则说明会被拦下。 -->
+            <p
+              v-if="!signing.enabled"
+              class="text-sm leading-relaxed text-amber-600 dark:text-amber-400"
+            >
+              {{ t('pack.nosignHint') }}
+            </p>
+            <p
+              v-else-if="!signing.valid"
+              class="text-sm leading-relaxed text-amber-600 dark:text-amber-400"
+            >
+              {{ t('pack.signMissingHint') }}
+            </p>
+
             <div class="flex items-center gap-2">
               <el-button
                 type="primary"
@@ -230,6 +244,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Box, Delete, Download, EditPen, FolderOpened, Refresh } from '@element-plus/icons-vue'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useSigningStore } from '@/stores/signing'
 import { deleteArtifact, readFile } from '@/api/endpoints'
 import { useDownload } from './useDownload'
 import type { Artifact } from '@/api/types'
@@ -243,6 +258,7 @@ const props = defineProps<{ project: string }>()
 const { t, te } = useI18n()
 const hostAvailable = computed(() => isHostAvailable())
 const workspace = useWorkspaceStore()
+const signing = useSigningStore()
 const { download } = useDownload()
 
 const state = computed(() => workspace.state(props.project))
@@ -436,6 +452,15 @@ async function run() {
   if (await missingEnUS()) {
     ElMessage.error(t('pack.missingEnUS'))
     return
+  }
+  // 后端 Pack 也会拦这一道；这里先拦是为了少跑一趟注定失败的请求，并把话说明白。
+  // 证书可能是在别处（另一个浏览器 / 命令行）导入或过期的，所以现拉一次状态再判。
+  if (signing.enabled) {
+    await signing.load(true).catch(() => undefined)
+    if (!signing.valid) {
+      ElMessage.error(t('pack.signMissingHint'))
+      return
+    }
   }
   try {
     // persist() 必须在 try 里：它是一次真的写请求（保存打包偏好），失败时

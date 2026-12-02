@@ -174,6 +174,10 @@ type Manager struct {
 	// current 是当前生效的目录快照。读方只走 snap()，不要缓存它。
 	current atomic.Pointer[rootsSnapshot]
 
+	// sign 是全局的「签名打包」开关。和目录设置一样会被设置页改写、被打包并发读取，
+	// 所以用原子值；打包开始时取一次，中途改开关不影响正在进行的这一轮。
+	sign atomic.Bool
+
 	// handles 是所有开过的沙箱，Close 时统一释放。SetRoots 换目录时旧的不立刻
 	// 关：打包是并发进行的（同一个进程里另一个 HTTP 请求正在用旧句柄），
 	// 关掉会让那次打包半路 EBADF。换目录是用户手动操作，频率极低。
@@ -189,6 +193,12 @@ type Manager struct {
 	modTimeMu    sync.Mutex
 	modTimeCache map[string]modTimeEntry
 }
+
+// Sign 返回签名打包开关。
+func (m *Manager) Sign() bool { return m.sign.Load() }
+
+// SetSign 设置签名打包开关。
+func (m *Manager) SetSign(enabled bool) { m.sign.Store(enabled) }
 
 // modTimeEntry 是一条「最后修改时间」缓存。
 type modTimeEntry struct {
@@ -801,6 +811,23 @@ func (m *Manager) Pack(ctx context.Context, req PackRequest) ([]PackResult, erro
 	// 目录设置也不会出现「照新根判断、按旧根读写」的混搭（见 rootsSnapshot 的说明）。
 	s := m.snap()
 
+	// 签名开关和证书状态在开工前就判一次：等复制完整个项目、跑到 fnpack 才失败，
+	// 用户看到的是一句 fnpack 的英文错误，而且前面那几分钟的复制白做。
+	sign := m.Sign()
+	if sign {
+		st, err := m.fn.CertStatus(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%w：读取开发者证书状态失败：%v", ErrInvalidInput, err)
+		}
+		if !st.Valid {
+			reason := st.Message
+			if reason == "" {
+				reason = "本地没有可用的开发者证书"
+			}
+			return nil, fmt.Errorf("%w：签名打包已开启，但本地证书不可用（%s）。请在设置里导入证书，或关闭签名打包", ErrInvalidInput, reason)
+		}
+	}
+
 	manifestBytes, err := s.prj.ReadFile(rel + "/manifest")
 	if err != nil {
 		return nil, fmt.Errorf("读取 manifest 失败: %w", err)
@@ -926,7 +953,7 @@ func (m *Manager) Pack(ctx context.Context, req PackRequest) ([]PackResult, erro
 		if os.Getenv("FPKSTUDIO_DEBUG_MODES") != "" {
 			m.dumpModes(stage)
 		}
-		out, buildErr := m.fn.Build(ctx, stagePrj)
+		out, buildErr := m.fn.Build(ctx, stagePrj, sign)
 		res.Log = tail(out, 4000)
 
 		src := filepath.Join(stagePrj, appname+".fpk")

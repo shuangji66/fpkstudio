@@ -1,8 +1,8 @@
 // Package state 持久化「跟着安装走」的少量设置。
 //
 // 和 config 的分工：config 解析环境变量（部署形态，进程启动时定下），state 保存
-// 运行时能被用户改掉的那几项（当前是项目根目录与 fpk 输出目录），落在数据目录
-// 下的 state.json。文件必须落在数据目录里：换部署目录时设置跟着走，删数据目录
+// 运行时能被用户改掉的那几项（项目根目录、fpk 输出目录、签名打包开关），落在数据
+// 目录下的 state.json。文件必须落在数据目录里：换部署目录时设置跟着走，删数据目录
 // 就等于恢复默认。
 package state
 
@@ -17,12 +17,19 @@ import (
 	"sync"
 )
 
-// Dirs 是两个可配置目录。空字符串表示「没设置过」，用回环境变量给的默认值。
+// Dirs 是跟着安装走的运行时设置。目录字段的空字符串表示「没设置过」，用回环境变量
+// 给的默认值。
 type Dirs struct {
 	// ProjectRoot 是项目根目录（项目列表与文件树的沙箱根）。
 	ProjectRoot string `json:"projectRoot"`
 	// OutputDir 是打包产物落地目录。
 	OutputDir string `json:"outputDir"`
+	// Sign 为真时 `fnpack build` 自动用本地开发者证书签名；为假时走 `--nosign`。
+	//
+	// 和目录设置放在同一个文件里：它们都是「这个安装」的偏好，不是某一个项目的
+	// 打包偏好（那在项目内的 building/settings.json）。默认 false 是刻意的——
+	// 没导入过证书时签名会直接失败，而 `--nosign` 至少能打出本地调试包。
+	Sign bool `json:"sign"`
 }
 
 // Empty 判断两个目录都没设置。
@@ -71,21 +78,44 @@ func (s *Store) Dirs() Dirs {
 	return s.cur
 }
 
-// Save 写入目录设置。
+// Sign 返回签名打包开关。
+func (s *Store) Sign() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cur.Sign
+}
+
+// SetSign 只改签名打包开关，保留已经保存的目录设置。
+//
+// 不把「读 - 改 - 写」拆成两次加锁：并发保存目录设置时，后写的那一份会拿着旧的
+// Sign 把刚切好的开关覆盖回去。这里和 Save 共用 saveLocked，整段在同一把锁里。
+func (s *Store) SetSign(enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.cur
+	next.Sign = enabled
+	return s.saveLocked(next)
+}
+
+// Save 写入整套运行时设置（目录 + 签名开关）。
 //
 // 先写同目录下的临时文件再 rename：这个文件是「启动时读一次」的，写到一半被
 // 打断会留下一个坏 JSON，下次启动就得靠人去删。rename 在同一个目录内是原子的。
 func (s *Store) Save(d Dirs) error {
 	d = d.clean()
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveLocked(d)
+}
+
+// saveLocked 是 Save / SetSign 共用的落盘逻辑，调用方必须持有 s.mu。
+func (s *Store) saveLocked(d Dirs) error {
 	data, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err

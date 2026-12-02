@@ -159,6 +159,34 @@ export interface SettingsInfo {
   dataDir: string
 }
 
+/**
+ * `fnpack cert status` 的结构化结果。
+ *
+ * 后端解析的是 fnpack 的英文输出：`configured` 是「本地有没有导入过」，
+ * `valid` 才是「现在能不能签名」（已导入且没过期）。界面判「能不能打包」用后者。
+ */
+export interface CertStatus {
+  configured: boolean
+  valid: boolean
+  message: string
+  subjectCN: string
+  subjectO: string
+  issuerCN: string
+  /** 日期，形如 2026-12-02（fnpack 只打到日）。 */
+  notBefore: string
+  notAfter: string
+  expired: boolean
+  fingerprint: string
+  keyFile: string
+  certFile: string
+}
+
+/** 签名打包的全局状态：开关 + 本地证书。 */
+export interface SignSettings {
+  enabled: boolean
+  cert: CertStatus
+}
+
 /** 路径转换结果（内部路径 → 给用户看的语义路径）。 */
 export interface SemanticPath {
   path: string

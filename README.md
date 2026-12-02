@@ -63,7 +63,7 @@ $FPKSTUDIO_DATA_DIR/
 │           └── platform/<架构>/      各架构的产物，打包时复制到 app/server
 ├── output/              打包产物（FPKSTUDIO_OUTPUT_DIR）
 ├── logs/fpkstudio.log   运行日志（滚动 8MB × 3）
-├── state.json           用户在设置里改过的目录（项目根目录 / fpk 输出目录）
+├── state.json           用户在设置里改过的目录（项目根目录 / fpk 输出目录）与签名打包开关
 ├── run/fpkstudio.sock
 ├── run/fpkstudio.pid
 └── tmp/                 暂存与 fnpack 的 TMPDIR
@@ -487,6 +487,17 @@ Vue 3.5 + Pinia 4 + Tailwind 4 + TypeScript 6.0.2 + Vite 8，UI 组件用 Elemen
   同一行**，每项是「标题一行、一个循环按钮一行」——点按钮切到下一档，按钮上写当前值；
   三个选项不再各占一个按钮。下面才是两个授权目录槽，见
   [飞牛开放 API 接入](#飞牛开放-api-接入)。
+- **签名打包**：设置弹窗里的开关，默认**关闭**。关闭时打包命令是
+  `fnpack build --nosign`，界面同时提示「--nosign 生成的包不能提交上架」；开启后
+  用 `fnpack build`，由 fnpack 自动拿本地开发者证书签名。证书通过弹窗里的「导入证书」
+  上传开发者私钥与证书（后端写到临时目录后调
+  `fnpack cert import -key … -crt …`，证书由 fnpack 保管在它自己的配置目录，
+  通常是 `$XDG_CONFIG_HOME/fnpack` 或 `$HOME/.config/fnpack`），可以反复导入覆盖。证书状态与有效期来自
+  `fnpack cert status`，显示在开关下面；开关开着但没有可用证书时，打包会被后端拦下，
+  不会悄悄退回 `--nosign`。指纹默认打码，点一下才显示；「清除证书」会删掉本地
+  `developer.key` / `developer.crt`，状态回到「未导入」。进入界面时会检测一次证书，
+  没有可用证书就弹一条提示——这条提示可以在设置里关掉，状态记在浏览器本地
+  （`fpkstudio.certHint`）。
 - **界面语言三档：中文 / English / 自动**（默认跟随系统，按钮上写当前那一档）。
   偏好记在 localStorage（`fpkstudio.locale`，和主题、显示方式一样不进
   后端状态文件），三处要一起换：vue-i18n 的 locale、`html lang`（不一致时屏幕阅读器和
@@ -835,6 +846,9 @@ Vue 3.5 + Pinia 4 + Tailwind 4 + TypeScript 6.0.2 + Vite 8，UI 组件用 Elemen
 | GET | `/api/logs?after=&limit=&source=` | 增量拉日志；响应里的 `boot` 是后端进程标识 |
 | GET | `/api/logs/stream?after=` | SSE 实时日志；第一帧是 `event: boot`（带进程标识与 `lastSeq`），前端靠它判断「后端换进程了、去重游标要归零」 |
 | GET/PUT | `/api/settings` | 目录设置（`{projectRoot, outputDir}`，空字符串 = 回默认）；GET 还会带上当前用户与飞牛接口可用状态。**PUT 的权限判据**：经过统一网关时要求管理员（`X-Trim-Isadmin`），且新目录必须在本应用被授权的目录里（开放 API 可用时判）；直接调 socket（没有网关）时保持原行为——那种部署下 socket 权限就是边界 |
+| GET/PUT | `/api/sign` | 签名打包：`{enabled}` + `cert`（`fnpack cert status` 的解析结果：是否导入、是否可用、主题、有效期、指纹）。开关默认关闭，存在 `state.json` |
+| POST | `/api/cert/import` | multipart（`key` / `crt`）→ 写到临时目录后调 `fnpack cert import`；可重复导入覆盖。单个文件上限 1 MiB |
+| POST | `/api/cert/clear` | 删除本地开发者私钥与证书（只删 fnpack 证书目录里的 `developer.key` / `developer.crt`），返回「未导入」状态 |
 | GET | `/api/trim/status` | 飞牛开放 API 的可用状态 + 当前用户 |
 | GET | `/api/trim/folders` | 当前用户授权给本应用的目录 |
 | POST | `/api/trim/folders/delete` | `{path}` → 删除一条目录授权 |

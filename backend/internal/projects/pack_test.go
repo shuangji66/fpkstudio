@@ -24,7 +24,20 @@ func fakeFnpack(t *testing.T, appname string) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fnpack")
 	script := `#!/bin/sh
+if [ "$1" = "cert" ]; then
+  echo "Developer certificate is ready."
+  echo
+  echo "Validity:"
+  echo "  Not Before: 2020-01-01"
+  echo "  Not After:  2099-01-01"
+  echo
+  echo "Files:"
+  echo "  Key:   /tmp/test/developer.key"
+  echo "  Cert:  /tmp/test/developer.crt"
+  exit 0
+fi
 if [ "$1" = "build" ]; then
+  if [ -n "$FPKSTUDIO_TEST_ARGS" ]; then echo "$@" > "$FPKSTUDIO_TEST_ARGS"; fi
   find app/server -type f | sort > "$FPKSTUDIO_TEST_STAGE"
   if [ -n "$FPKSTUDIO_TEST_MANIFEST" ]; then cp manifest "$FPKSTUDIO_TEST_MANIFEST"; fi
   printf 'fake-fpk' > ` + appname + `.fpk
@@ -408,5 +421,86 @@ func TestPackAllowsI18nWithEnUS(t *testing.T) {
 	}
 	if len(results) != 1 || !results[0].OK {
 		t.Fatalf("打包失败：%+v", results)
+	}
+}
+
+// 签名打包默认关闭：第一次用这个工具的人多半还没导入开发者证书，这时必须显式
+// 走 `fnpack build --nosign`，否则新版 fnpack 会直接报「no signing certificate
+// configured」。
+func TestPackUsesNosignByDefault(t *testing.T) {
+	m, _ := newPackManager(t)
+	seedProject(t, m.ProjectRoot())
+	t.Setenv("FPKSTUDIO_TEST_STAGE", filepath.Join(t.TempDir(), "stage.txt"))
+	argsDump := filepath.Join(t.TempDir(), "args.txt")
+	t.Setenv("FPKSTUDIO_TEST_ARGS", argsDump)
+
+	if m.Sign() {
+		t.Fatal("签名打包默认应当是关闭的")
+	}
+	results, err := m.Pack(context.Background(), PackRequest{Name: "demo"})
+	if err != nil {
+		t.Fatalf("Pack 返回错误: %v", err)
+	}
+	if len(results) != 1 || !results[0].OK {
+		t.Fatalf("打包失败：%+v", results)
+	}
+	args, err := os.ReadFile(argsDump)
+	if err != nil {
+		t.Fatalf("假 fnpack 没有记录参数: %v", err)
+	}
+	if got := strings.TrimSpace(string(args)); got != "build --nosign" {
+		t.Errorf("fnpack 参数 = %q，期望 build --nosign", got)
+	}
+}
+
+// 打开开关后走 `fnpack build`（不带 --nosign），签名由 fnpack 用本地证书自动完成。
+func TestPackSignsWhenEnabled(t *testing.T) {
+	m, _ := newPackManager(t)
+	seedProject(t, m.ProjectRoot())
+	t.Setenv("FPKSTUDIO_TEST_STAGE", filepath.Join(t.TempDir(), "stage.txt"))
+	argsDump := filepath.Join(t.TempDir(), "args.txt")
+	t.Setenv("FPKSTUDIO_TEST_ARGS", argsDump)
+	m.SetSign(true)
+
+	results, err := m.Pack(context.Background(), PackRequest{Name: "demo"})
+	if err != nil {
+		t.Fatalf("Pack 返回错误: %v", err)
+	}
+	if len(results) != 1 || !results[0].OK {
+		t.Fatalf("打包失败：%+v", results)
+	}
+	args, err := os.ReadFile(argsDump)
+	if err != nil {
+		t.Fatalf("假 fnpack 没有记录参数: %v", err)
+	}
+	if got := strings.TrimSpace(string(args)); got != "build" {
+		t.Errorf("fnpack 参数 = %q，期望 build", got)
+	}
+}
+
+// 开关开着、证书却不可用（没导入 / 过期）时必须直接失败，不能悄悄退回 --nosign：
+// 那会得到一个用户以为签过名、实际不能上架的包。
+func TestPackRejectsSigningWithoutUsableCert(t *testing.T) {
+	m, cfg := newPackManager(t)
+	seedProject(t, m.ProjectRoot())
+	m.SetSign(true)
+
+	// 换一个只会说「没证书」的 fnpack。
+	bin := filepath.Join(t.TempDir(), "fnpack")
+	script := "#!/bin/sh\nif [ \"$1\" = \"cert\" ]; then echo 'Developer certificate is not configured.'; exit 0; fi\nexit 0\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg.FnpackBin = bin
+
+	_, err := m.Pack(context.Background(), PackRequest{Name: "demo"})
+	if err == nil {
+		t.Fatal("没有可用证书时应当拒绝打包")
+	}
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("错误应当能被判成「用户输入不合法」（HTTP 层据此回 400），得到 %v", err)
+	}
+	if !strings.Contains(err.Error(), "证书") {
+		t.Errorf("错误里应当点出证书问题：%v", err)
 	}
 }

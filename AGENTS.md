@@ -459,6 +459,17 @@ frontend/src/
   对齐——**先把值 TrimSpace 再判 `"""`**：不 Trim 的话带空格的对齐写法（官方模板就是
   `desc = """`）认不出来，多行值的正文会被当成普通行逐行去空格改坏（第一版就这么错了，
   `TestStripManifestSpacesKeepsValues` 钉住）。用户项目里那份 manifest 保持原样。
+- **签名打包的开关是全局的，默认关闭**（`state.json` 的 `sign`）。`Manager.Pack` 开工
+  前取一次开关：关着就必须显式给 `fnpack build` 加 `--nosign`（新版 fnpack 默认会找
+  本地证书，没导入就失败），开着则先跑 `fnpack cert status` 判证书可用、不可用直接报
+  `ErrInvalidInput`，**绝不能悄悄退回 `--nosign`**（那会得到一个用户以为签过名、实际
+  不能上架的包）。`cert status` 没有 `--json`，解析在 `fnpack.ParseCertStatus`：
+  `configured` 只表示导入过，`valid` 才是「现在能签名」（没过期、status 没说 not
+  valid）。证书由 fnpack 自己存在它的配置目录（`$XDG_CONFIG_HOME/fnpack` 或
+  `$HOME/.config/fnpack`），导入走
+  multipart 上传 + 临时文件 + `fnpack cert import -key … -crt …`，不往数据目录留副本。
+  「清除证书」只能删 fnpack 证书目录里的 `developer.key` / `developer.crt`：路径虽然
+  来自 `cert status`，也必须先过 `requireInside`，不能让子进程输出决定删哪个文件。
 - **首页卡片置顶只存浏览器**（`utils/pins.ts` + `stores/projects.ts` 的 `pinned`，键是
   localStorage 的 `fpkstudio.pinnedProjects`，不进后端、不进 `state.json`）。顺序语义是
   「先置顶的排前面」，排序必须**稳定**（没置顶的保持后端顺序，用 `sortPinned`，别自己写
